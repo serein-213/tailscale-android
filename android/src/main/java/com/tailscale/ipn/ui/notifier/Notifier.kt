@@ -30,6 +30,13 @@ import kotlinx.serialization.json.decodeFromStream
 // When set to true, the Notifier will inject fake health warnings for testing purposes
 val INJECT_FAKE_HEALTH_WARNINGS = false
 
+internal fun Notify.hasNetworkMapChanges(): Boolean =
+    InitialStatus != null ||
+        SelfChange != null ||
+        !PeersChanged.isNullOrEmpty() ||
+        !PeersRemoved.isNullOrEmpty() ||
+        !UserProfiles.isNullOrEmpty()
+
 // Notifier is a wrapper around the IPN Bus notifier.  It provides a way to watch
 // for changes in various parts of the Tailscale engine.  You will typically only use
 // a single Notifier per instance of your application which lasts for the lifetime of
@@ -101,7 +108,8 @@ object Notifier {
               NotifyWatchOpt.PeerChanges.value or
               NotifyWatchOpt.NoNetmap.value or
               NotifyWatchOpt.InitialStatus.value or
-              NotifyWatchOpt.InitialHealthState.value
+              NotifyWatchOpt.InitialHealthState.value or
+              NotifyWatchOpt.SuspendWhenBehind.value
       manager =
           app.watchNotifications(mask.toLong()) { notification ->
             runCatching {
@@ -170,6 +178,7 @@ object Notifier {
     PeerChanges(4096),
     NoNetmap(8192),
     InitialStatus(16384),
+    SuspendWhenBehind(1 shl 19),
   }
 
   fun setState(newState: Ipn.State) {
@@ -178,6 +187,8 @@ object Notifier {
 
   @Synchronized
   private fun updateNetworkMap(notify: Notify) {
+    if (!notify.hasNetworkMapChanges()) return
+
     val initial = notify.InitialStatus
     if (initial != null) {
       userProfiles.clear()
@@ -185,7 +196,16 @@ object Notifier {
     }
 
     val cur = _netmap.value
-    var next = initial?.toNetworkMapOrNull(userProfiles.toMap()) ?: cur
+
+    // InitialStatus is a snapshot of the current backend state, not a delta.
+    // Replace the previous map even if the snapshot has no self node, which can
+    // happen before login or after logout.
+    var next =
+        if (initial != null) {
+          initial.toNetworkMapOrNull(userProfiles.toMap())
+        } else {
+          cur
+        }
 
     if (initial != null && next == null) {
       _netmap.set(null)
@@ -195,24 +215,28 @@ object Notifier {
       return
     }
 
-    if (next == null) {
-      return
+    val self = notify.SelfChange
+    if (initial == null && self != null) {
+      if (next == null || !next.isSameSelf(self)) {
+        // A self node change is a profile boundary. It resets the implicit bus
+        // state, so the publisher must resend any UserProfiles referenced by the
+        // new profile. Clear before applying this Notify's UserProfiles below so
+        // profiles included in the same update are retained.
+        userProfiles.clear()
+        next = self.toEmptyNetworkMap()
+        if (BuildConfig.DEBUG) {
+          TSLog.d(
+              TAG,
+              "received self change for a different node; cleared peers and users before applying deltas",
+          )
+        }
+      }
     }
 
-    val self = notify.SelfChange
-    if (initial == null && self != null && !next.isSameSelf(self)) {
-      // A self node change is a profile boundary. It resets the implicit bus
-      // state, so the publisher must resend any UserProfiles referenced by the
-      // new profile. Clear before applying this Notify's UserProfiles below so
-      // profiles included in the same update are retained.
-      userProfiles.clear()
-      next = self.toEmptyNetworkMap()
-      if (BuildConfig.DEBUG) {
-        TSLog.d(
-            TAG,
-            "received self change for a different node; cleared peers and users before applying deltas",
-        )
-      }
+    // Peer deltas require a self node to establish which tailnet they belong to.
+    // Wait for InitailStatus or SelfChange to provide one.
+    if (next == null) {
+      return
     }
 
     notify.UserProfiles?.let { userProfiles.putAll(it) }

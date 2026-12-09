@@ -27,12 +27,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tailscale.ipn.R
+import com.tailscale.ipn.ui.components.Header
 import com.tailscale.ipn.ui.theme.MangaAccent
 import com.tailscale.ipn.ui.theme.MangaPaper
 import com.tailscale.ipn.ui.theme.AppThemeMode
 import com.tailscale.ipn.ui.theme.ThemeConfig
 import com.tailscale.ipn.ui.theme.listItem
 import com.tailscale.ipn.ui.theme.mangaAccentColor
+import com.tailscale.ipn.ui.util.AndroidTVUtil
 
 @Composable
 fun ThemeSettingsView(onBack: () -> Unit) {
@@ -42,7 +44,11 @@ fun ThemeSettingsView(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            Header(titleRes = R.string.theme_setting, onBack = onBack)
+            Header(
+                titleRes = R.string.theme_setting,
+                onBack = onBack,
+                isTv = AndroidTVUtil.isAndroidTV(),
+            )
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).verticalScroll(rememberScrollState())) {

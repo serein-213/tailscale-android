@@ -114,7 +114,9 @@ import com.tailscale.ipn.ui.admin.isExpired
 import com.tailscale.ipn.ui.admin.pendingRoutes
 import com.tailscale.ipn.ui.admin.status
 import com.tailscale.ipn.ui.admin.withRouteToggled
+import com.tailscale.ipn.ui.components.Header
 import com.tailscale.ipn.ui.theme.link
+import com.tailscale.ipn.ui.util.AndroidTVUtil
 import com.tailscale.ipn.ui.util.Lists
 import com.tailscale.ipn.ui.util.ServerConfig
 import com.tailscale.ipn.util.TSLog
@@ -132,7 +134,7 @@ import kotlinx.serialization.json.JsonObject
  */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-fun AdminConsoleView(backToSettings: BackNavigation) {
+fun AdminConsoleView(backToSettings: () -> Unit) {
   var connectionVersion by rememberSaveable { mutableIntStateOf(0) }
   key(connectionVersion) {
     AdminConsoleContent(backToSettings, onConnectionChanged = { connectionVersion++ })
@@ -141,7 +143,7 @@ fun AdminConsoleView(backToSettings: BackNavigation) {
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun AdminConsoleContent(backToSettings: BackNavigation, onConnectionChanged: () -> Unit) {
+private fun AdminConsoleContent(backToSettings: () -> Unit, onConnectionChanged: () -> Unit) {
   val TAG = "AdminConsoleView"
   val scope = rememberCoroutineScope()
   val actionGate = remember { AdminActionGate() }
@@ -451,6 +453,7 @@ private fun AdminConsoleContent(backToSettings: BackNavigation, onConnectionChan
         Header(
             R.string.in_app_admin,
             onBack = { leave() },
+            isTv = AndroidTVUtil.isAndroidTV(),
             actions = {
               IconButton(onClick = { refresh() }, enabled = configured && !busy && !policyLoading) {
                 Icon(

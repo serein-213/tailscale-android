@@ -29,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,52 +51,67 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tailscale.ipn.App
 import com.tailscale.ipn.BuildConfig
 import com.tailscale.ipn.R
 import com.tailscale.ipn.mdm.AlwaysNeverUserDecides
 import com.tailscale.ipn.mdm.MDMSettings
 import com.tailscale.ipn.mdm.ShowHide
 import com.tailscale.ipn.ui.Links
+import com.tailscale.ipn.ui.components.Header
+import com.tailscale.ipn.ui.components.ListItemSwitch
+import com.tailscale.ipn.ui.components.ListItemText
+import com.tailscale.ipn.ui.dataSource.SettingsDataSource
+import com.tailscale.ipn.ui.model.IpnLocal
+import com.tailscale.ipn.ui.theme.AppTheme
 import com.tailscale.ipn.ui.theme.AppThemeMode
 import com.tailscale.ipn.ui.theme.ThemeConfig
 import com.tailscale.ipn.ui.theme.link
 import com.tailscale.ipn.ui.theme.listItem
-import androidx.compose.material3.RadioButton
-import com.tailscale.ipn.App
 import com.tailscale.ipn.ui.util.AndroidTVUtil
-import com.tailscale.ipn.ui.util.HiddenSettings
 import com.tailscale.ipn.ui.util.AndroidTVUtil.isAndroidTV
 import com.tailscale.ipn.ui.util.AppVersion
+import com.tailscale.ipn.ui.util.HiddenSettings
 import com.tailscale.ipn.ui.util.Lists
 import com.tailscale.ipn.ui.util.set
 import com.tailscale.ipn.ui.viewModel.AppViewModel
+import com.tailscale.ipn.ui.viewModel.MainViewModel
 import com.tailscale.ipn.ui.viewModel.SettingsNav
 import com.tailscale.ipn.ui.viewModel.SettingsViewModel
+import com.tailscale.ipn.ui.viewModel.SettingsViewModelFactory
+import kotlin.Boolean
 import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
 fun SettingsView(
     settingsNav: SettingsNav,
-    viewModel: SettingsViewModel = viewModel(),
+    dataSource: SettingsDataSource,
+    mainViewModel: MainViewModel = viewModel(),
     appViewModel: AppViewModel = viewModel(),
 ) {
   val handler = LocalUriHandler.current
 
-  val user by viewModel.loggedInUser.collectAsState()
-  val isAdmin by viewModel.isAdmin.collectAsState()
-  val managedByOrganization by viewModel.managedByOrganization.collectAsState()
-  val tailnetLockEnabled by viewModel.tailNetLockEnabled.collectAsState()
-  val corpDNSEnabled by viewModel.corpDNSEnabled.collectAsState()
-  val isVPNPrepared by appViewModel.vpnPrepared.collectAsState()
-  val showTailnetLock by MDMSettings.manageTailnetLock.flow.collectAsState()
-  val useTailscaleSubnets by MDMSettings.useTailscaleSubnets.flow.collectAsState()
-  val isClientRemoteLoggingEnabled by viewModel.isClientRemoteLoggingEnabled.collectAsState()
+  val factory = remember(dataSource) { SettingsViewModelFactory(dataSource) }
+  val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
+
+  val user by mainViewModel.loggedInUser.collectAsStateWithLifecycle()
+  val managedByOrganization by mainViewModel.managedByOrganization.collectAsStateWithLifecycle()
+  val isAdmin by settingsViewModel.isAdmin.collectAsStateWithLifecycle()
+  val tailnetLockEnabled by settingsViewModel.tailNetLockEnabled.collectAsStateWithLifecycle()
+  val corpDNSEnabled by settingsViewModel.corpDNSEnabled.collectAsStateWithLifecycle()
+  val isClientRemoteLoggingEnabled by
+      settingsViewModel.isClientRemoteLoggingEnabled.collectAsStateWithLifecycle()
+  val isVPNPrepared by appViewModel.vpnPrepared.collectAsStateWithLifecycle()
+  val showTailnetLock by MDMSettings.manageTailnetLock.flow.collectAsStateWithLifecycle()
+  val useTailscaleSubnets by MDMSettings.useTailscaleSubnets.flow.collectAsStateWithLifecycle()
+
   var showDisableLoggingDialog by remember { mutableStateOf(false) }
 
   Scaffold(
       topBar = {
-        Header(titleRes = R.string.settings_title, onBack = settingsNav.onNavigateBackHome)
+        Header(titleRes = R.string.settings_title, onBack = settingsNav.onNavigateBackHome, isTv = isAndroidTV())
       }) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).verticalScroll(rememberScrollState())) {
           val revealingRows by HiddenSettings.revealing.collectAsState()
@@ -109,6 +125,7 @@ fun SettingsView(
           if (isVPNPrepared) {
             UserView(
                 profile = user,
+                isTv = isAndroidTV(),
                 actionState = UserActionState.NAV,
                 onClick = settingsNav.onNavigateToUserSwitcher)
           }
@@ -171,7 +188,7 @@ fun SettingsView(
                 if (isClientRemoteLoggingEnabled) {
                   showDisableLoggingDialog = true
                 } else {
-                  viewModel.toggleIsClientRemoteLoggingEnabled()
+                  settingsViewModel.toggleIsClientRemoteLoggingEnabled()
                 }
               })
 
@@ -224,7 +241,7 @@ fun SettingsView(
           TextButton(
               onClick = {
                 showDisableLoggingDialog = false
-                viewModel.toggleIsClientRemoteLoggingEnabled()
+                settingsViewModel.toggleIsClientRemoteLoggingEnabled()
               }
           ) {
             Text(
@@ -421,18 +438,4 @@ fun AdminTextView(onNavigateToAdminConsole: () -> Unit, onNavigateToSettings: ()
                   tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
             }
       }
-}
-
-@Preview
-@Composable
-fun SettingsPreview() {
-  val vm = SettingsViewModel()
-  vm.corpDNSEnabled.set(true)
-  vm.tailNetLockEnabled.set(true)
-  vm.isAdmin.set(true)
-  vm.managedByOrganization.set("Tails and Scales Inc.")
-  SettingsView(
-      settingsNav = SettingsNav({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
-      viewModel = vm,
-      appViewModel = AppViewModel(App.get(), emptyFlow<Unit>()))
 }

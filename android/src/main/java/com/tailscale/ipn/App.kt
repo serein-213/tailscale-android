@@ -28,7 +28,6 @@ import androidx.security.crypto.MasterKey
 import com.tailscale.ipn.mdm.MDMSettings
 import com.tailscale.ipn.mdm.MDMSettingsChangedReceiver
 import com.tailscale.ipn.ui.localapi.Client
-import com.tailscale.ipn.ui.localapi.Request
 import com.tailscale.ipn.ui.model.Ipn
 import com.tailscale.ipn.ui.model.Netmap
 import com.tailscale.ipn.ui.notifier.FavoritesManager
@@ -94,9 +93,7 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
   var healthNotifier: HealthNotifier? = null
   lateinit var favoritesManager: FavoritesManager
 
-  override fun getPlatformDNSConfig(): String = dns.dnsConfigAsString
-
-  override fun getInstallSource(): String = AppSourceChecker.getInstallSource(this@App)
+  override fun getInstallSource(): String = AppSourceChecker.getInstallSource(this)
 
   override fun shouldUseGoogleDNSFallback(): Boolean = BuildConfig.USE_GOOGLE_DNS_FALLBACK
 
@@ -184,25 +181,19 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
   }
 
   private fun initializeApp() {
-    TSLog.d("App", "initializeApp: starting")
-    val storedUri = try { getStoredDirectoryUri() } catch (e: Exception) { null }
+    // Check if a directory URI has already been stored.
+    val storedUri = runCatching { getStoredDirectoryUri() }.getOrNull()
     val rm = getSystemService(Context.RESTRICTIONS_SERVICE) as? RestrictionsManager
-    val hardwareAttestation = try {
-      rm?.applicationRestrictions?.getBoolean(MDMSettings.KEY_HARDWARE_ATTESTATION, false) ?: false
-    } catch (e: Exception) {
-      false
-    }
-
-    TSLog.d("App", "initializeApp: hardwareAttestation=$hardwareAttestation")
+    val restrictions = MDMSettings.resolveRestrictions(this, rm)
+    val hardwareAttestation =
+        restrictions?.getBoolean(MDMSettings.KEY_HARDWARE_ATTESTATION, true) ?: true
 
     // Populate MDM settings before starting Tailscale so that the rsop
     // policy framework reads correct values during its initial synchronous load
     // in newPolicy(). If MDM settings are not populated, rsop caches "not configured"
     // for Hostname and only corrects it after policyReloadMinDelay,
     // at which point the device may have already registered with the wrong hostname.
-    if (rm != null) {
-      MDMSettings.loadFrom(lazy { getEncryptedPrefs() }, rm)
-    }
+    MDMSettings.loadFrom(lazy { getEncryptedPrefs() }, restrictions)
 
     try {
       if (storedUri != null && storedUri.toString().startsWith("content://")) {
@@ -297,7 +288,6 @@ class App : UninitializedApp(), libtailscale.AppContext, ViewModelStoreOwner {
   fun startLibtailscale(directFileRoot: String, hardwareAttestation: Boolean) {
     app = Libtailscale.start(this.filesDir.absolutePath, directFileRoot, hardwareAttestation, this)
     ShareFileHelper.init(this, app, directFileRoot, applicationScope)
-    Request.setApp(app)
     Notifier.setApp(app)
     Notifier.start(applicationScope)
   }

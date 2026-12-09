@@ -11,60 +11,51 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.tailscale.ipn.R
-import com.tailscale.ipn.ui.localapi.Client
+import com.tailscale.ipn.ui.dataSource.DNSSettingsDataSource
 import com.tailscale.ipn.ui.model.Ipn
 import com.tailscale.ipn.ui.model.Tailcfg
-import com.tailscale.ipn.ui.notifier.Notifier
 import com.tailscale.ipn.ui.theme.off
 import com.tailscale.ipn.ui.theme.success
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import com.tailscale.ipn.ui.localapi.Client
 import com.tailscale.ipn.ui.util.DNSConfigMonitor
-import com.tailscale.ipn.ui.util.set
 import com.tailscale.ipn.util.TSLog
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 
-class DNSSettingsViewModelFactory : ViewModelProvider.Factory {
+class DNSSettingsViewModelFactory(
+    private val dataSource: DNSSettingsDataSource,
+) : ViewModelProvider.Factory {
   @Suppress("UNCHECKED_CAST")
   override fun <T : ViewModel> create(modelClass: Class<T>): T {
-    return DNSSettingsViewModel() as T
+    if (modelClass.isAssignableFrom(DNSSettingsViewModel::class.java)) {
+      return DNSSettingsViewModel(dataSource) as T
+    }
+    throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
   }
 }
 
-class DNSSettingsViewModel : IpnViewModel() {
-  val enablementState: StateFlow<DNSEnablementState> =
-      MutableStateFlow(DNSEnablementState.NOT_RUNNING)
-  val dnsConfig: StateFlow<Tailcfg.DNSConfig?> = MutableStateFlow(null)
+data class DNSSettingsUiState(
+    val enablementState: DNSEnablementState = DNSEnablementState.NOT_RUNNING,
+    val dnsConfig: Tailcfg.DNSConfig? = null,
+    val useCorpDNS: Boolean = false,
+    val mdmHiddenFromUser: Boolean = false,
+)
 
-  init {
-    viewModelScope.launch {
-      Notifier.netmap
-          .combine(Notifier.prefs) { netmap, prefs -> Pair(netmap, prefs) }
-          .stateIn(viewModelScope)
-          .collect { (_, prefs) ->
-            TSLog.d("DNSSettingsViewModel", "prefs: CorpDNS=" + prefs?.CorpDNS.toString())
-            prefs?.let {
-              if (it.CorpDNS) {
-                enablementState.set(DNSEnablementState.ENABLED)
-              } else {
-                enablementState.set(DNSEnablementState.DISABLED)
-              }
-            } ?: run { enablementState.set(DNSEnablementState.NOT_RUNNING) }
-          }
-    }
-  }
-
+class DNSSettingsViewModel(
+    private val dataSource: DNSSettingsDataSource,
+) : ViewModel() {
+  private val dnsConfig = MutableStateFlow<Tailcfg.DNSConfig?>(null)
   private val configMonitor =
       DNSConfigMonitor(
           scope = viewModelScope,
-          identity =
-              Notifier.netmap.map { netmap -> netmap?.let { it.SelfNode.StableID to it.Domain } },
+          identity = dataSource.netmap.map { netmap -> netmap?.let { it.SelfNode.StableID to it.Domain } },
           fetch = {
             suspendCancellableCoroutine { continuation ->
               Client(CoroutineScope(continuation.context)).dnsConfig { result ->
@@ -72,7 +63,7 @@ class DNSSettingsViewModel : IpnViewModel() {
               }
             }
           },
-          onConfig = { dnsConfig.set(it) },
+          onConfig = { dnsConfig.value = it },
           onFailure = { TSLog.d("DNSSettingsViewModel", "Failed to fetch DNS config: $it") },
       )
 
@@ -80,17 +71,43 @@ class DNSSettingsViewModel : IpnViewModel() {
 
   fun stopRefreshing() = configMonitor.stop()
 
-  fun toggleCorpDNS(callback: (Result<Ipn.Prefs>) -> Unit) {
-    val prefs =
-        Notifier.prefs.value
-            ?: run {
-              callback(Result.failure(Exception("no prefs")))
-              return@toggleCorpDNS
-            }
+  val uiState: StateFlow<DNSSettingsUiState> =
+      combine(
+              dataSource.prefs,
+              dnsConfig,
+              dataSource.dnsSettingsPolicy,
+          ) { prefs, dnsConfig, policy ->
+            val corpDNS = prefs?.CorpDNS == true
 
-    val prefsOut = Ipn.MaskedPrefs()
-    prefsOut.CorpDNS = !prefs.CorpDNS
-    Client(viewModelScope).editPrefs(prefsOut, callback)
+            DNSSettingsUiState(
+                enablementState =
+                    when (prefs?.CorpDNS) {
+                      null -> DNSEnablementState.NOT_RUNNING
+                      true -> DNSEnablementState.ENABLED
+                      false -> DNSEnablementState.DISABLED
+                    },
+                dnsConfig = dnsConfig,
+                useCorpDNS = corpDNS,
+                mdmHiddenFromUser = policy.value.hiddenFromUser,
+            )
+          }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(5_000),
+              DNSSettingsUiState(),
+          )
+
+  fun setCorpDNS(
+      enabled: Boolean,
+      callback: (Result<Ipn.Prefs>) -> Unit,
+  ) {
+    if (dataSource.prefs.value == null) {
+      callback(Result.failure(Exception("no prefs")))
+      return
+    }
+
+    val prefsOut = Ipn.MaskedPrefs().apply { CorpDNS = enabled }
+    dataSource.editPrefs(viewModelScope, prefsOut, callback)
   }
 }
 

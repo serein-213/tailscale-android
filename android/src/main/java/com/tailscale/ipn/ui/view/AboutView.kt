@@ -46,7 +46,9 @@ import com.tailscale.ipn.BuildConfig
 import com.tailscale.ipn.R
 import com.tailscale.ipn.ui.Links
 import com.tailscale.ipn.ui.theme.link
+import com.tailscale.ipn.ui.components.Header
 import com.tailscale.ipn.ui.theme.logoBackground
+import com.tailscale.ipn.ui.util.AndroidTVUtil
 import com.tailscale.ipn.ui.util.AppVersion
 import com.tailscale.ipn.ui.util.UpdateChecker
 import com.tailscale.ipn.util.BrowserOpener
@@ -56,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AboutView(backToSettings: BackNavigation) {
+fun AboutView(backToSettings: () -> Unit) {
   val localClipboardManager = LocalClipboardManager.current
 
   // In-app update check against this fork's GitHub releases (moved here from Settings).
@@ -70,8 +72,15 @@ fun AboutView(backToSettings: BackNavigation) {
   val onScreen = remember { AtomicBoolean(true) }
   DisposableEffect(Unit) { onDispose { onScreen.set(false) } }
 
-  Scaffold(topBar = { Header(R.string.about_view_header, onBack = backToSettings) }) { innerPadding
-    ->
+  Scaffold(
+      topBar = {
+        Header(
+            R.string.about_view_header,
+            onBack = backToSettings,
+            isTv = AndroidTVUtil.isAndroidTV(),
+        )
+      }
+  ) { innerPadding ->
     Column(
         verticalArrangement =
             Arrangement.spacedBy(space = 20.dp, alignment = Alignment.CenterVertically),
