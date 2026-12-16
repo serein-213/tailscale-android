@@ -59,7 +59,6 @@ import com.tailscale.ipn.R
 import com.tailscale.ipn.mdm.AlwaysNeverUserDecides
 import com.tailscale.ipn.mdm.MDMSettings
 import com.tailscale.ipn.mdm.ShowHide
-import com.tailscale.ipn.ui.Links
 import com.tailscale.ipn.ui.components.Header
 import com.tailscale.ipn.ui.components.ListItemSwitch
 import com.tailscale.ipn.ui.components.ListItemText

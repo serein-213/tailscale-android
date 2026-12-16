@@ -5,7 +5,7 @@ package com.tailscale.ipn.ui.util
 
 import android.content.Context
 import com.tailscale.ipn.App
-import com.tailscale.ipn.ui.Links
+import com.tailscale.ipn.ui.navigation.Links
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 

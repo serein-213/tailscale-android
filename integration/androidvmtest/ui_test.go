@@ -146,7 +146,13 @@ func pollUI(t *testing.T, adb adbRunner, what string, step func(uiScreen) bool) 
 			lastErr = err
 		} else {
 			last = s
-			if step(s) {
+			if title, action, ok := notResponding(s); ok {
+				if strings.HasPrefix(title, appString(t, strAppName)+" ") {
+					t.Fatalf("Android shows %q", title)
+				}
+				t.Logf("tapping %q on %q", action.Text, title)
+				tap(t, adb, action)
+			} else if step(s) {
 				return s
 			}
 		}
@@ -155,6 +161,21 @@ func pollUI(t *testing.T, adb adbRunner, what string, step func(uiScreen) bool) 
 	logUIDiagnostics(t, adb, last, lastErr)
 	t.Fatalf("timed out after %v waiting for %s", *waitTimeout, what)
 	return uiScreen{}
+}
+
+func notResponding(s uiScreen) (title string, action uiNode, ok bool) {
+	wait, ok := s.find(withResourceIDSuffix(":id/aerr_wait"))
+	if !ok {
+		return "", uiNode{}, false
+	}
+	alert, _ := s.find(withResourceIDSuffix(":id/alertTitle"))
+	// Wait lets the hung launcher repeatedly interrupt taps during login.
+	if alert.Text == "Pixel Launcher isn't responding" {
+		if closeApp, found := s.find(withResourceIDSuffix(":id/aerr_close")); found {
+			return alert.Text, closeApp, true
+		}
+	}
+	return alert.Text, wait, true
 }
 
 func waitForNode(t *testing.T, adb adbRunner, what string, match func(uiNode) bool) uiNode {
@@ -259,6 +280,29 @@ func logUIDiagnostics(t *testing.T, adb adbRunner, last uiScreen, lastErr error)
 }
 
 const sampleUIDump = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example.test" content-desc="" checkable="false" checked="false" focused="false" bounds="[0,0][1080,2400]"><node index="0" text="Title" resource-id="" class="android.widget.TextView" package="com.example.test" content-desc="" checkable="false" checked="false" focused="false" bounds="[84,876][996,953]" /><node index="1" text="" resource-id="" class="android.widget.EditText" package="com.example.test" content-desc="Field" checkable="false" checked="false" focused="true" bounds="[84,1000][996,1100]" /><node index="2" text="" resource-id="" class="android.widget.Switch" package="com.example.test" content-desc="" checkable="true" checked="true" focused="false" bounds="[84,1200][300,1300]"><node index="0" text="On" resource-id="" class="android.widget.TextView" package="com.example.test" content-desc="" checkable="false" checked="false" focused="false" bounds="[100,1220][200,1280]" /></node><node index="3" text="OK" resource-id="com.example.test:id/ok" class="android.widget.Button" package="com.example.test" content-desc="" checkable="false" checked="false" focused="false" bounds="[780,1404][954,1530]" /></node></hierarchy>`
+
+func TestNotResponding(t *testing.T) {
+	const dump = `<hierarchy><node package="android"><node text="Pixel Launcher isn't responding" resource-id="android:id/alertTitle"/><node text="Close app" resource-id="android:id/aerr_close"/><node text="Wait" resource-id="android:id/aerr_wait"/></node></hierarchy>`
+	for _, tc := range []struct{ app, action string }{
+		{"Pixel Launcher", "Close app"},
+		{"Browser", "Wait"},
+	} {
+		s, err := parseUIDump(strings.Replace(dump, "Pixel Launcher", tc.app, 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if title, action, ok := notResponding(s); !ok || title != tc.app+" isn't responding" || action.Text != tc.action {
+			t.Errorf("notResponding = %q, %q, %v; want %s and %q", title, action.Text, ok, tc.app, tc.action)
+		}
+	}
+	normal, err := parseUIDump(sampleUIDump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := notResponding(normal); ok {
+		t.Error("notResponding found a dialog on a normal screen")
+	}
+}
 
 func TestParseUIDump(t *testing.T) {
 	s, err := parseUIDump(sampleUIDump)

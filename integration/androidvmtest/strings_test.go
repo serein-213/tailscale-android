@@ -16,6 +16,7 @@ const (
 	strAccounts           = "accounts"
 	strAddAccount         = "add_account_short"
 	strAddProfileFailed   = "add_profile_failed_title"
+	strAppName            = "app_name"
 	strAuthKeyExplanation = "auth_key_explanation"
 	strAuthKeyMenu        = "auth_key_menu"
 	strConnected          = "connected"
@@ -30,6 +31,7 @@ var smokeStrings = []string{
 	strAccounts,
 	strAddAccount,
 	strAddProfileFailed,
+	strAppName,
 	strAuthKeyExplanation,
 	strAuthKeyMenu,
 	strConnected,

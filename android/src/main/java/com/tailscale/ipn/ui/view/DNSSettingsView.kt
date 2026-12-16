@@ -19,8 +19,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tailscale.ipn.R
 import com.tailscale.ipn.ui.components.Header
@@ -46,11 +46,8 @@ fun DNSSettingsView(
 ) {
   val factory = remember(dataSource) { DNSSettingsViewModelFactory(dataSource) }
   val dnsSettingsViewModel: DNSSettingsViewModel = viewModel(factory = factory)
-  LifecycleResumeEffect(dnsSettingsViewModel) {
-    dnsSettingsViewModel.startRefreshing()
-    onPauseOrDispose { dnsSettingsViewModel.stopRefreshing() }
-  }
-  val screenState by dnsSettingsViewModel.uiState.collectAsStateWithLifecycle()
+  val screenState by
+      dnsSettingsViewModel.uiState.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
 
   val dnsConfig = screenState.dnsConfig
   val resolvers = dnsConfig?.Resolvers.orEmpty()
@@ -102,7 +99,7 @@ private fun DNSSettingsScreen(
             onBack = backToSettings,
             isTv = isTv,
         )
-      }
+      },
   ) { innerPadding ->
     LoadingIndicator.Wrap {
       LazyColumn(Modifier.padding(innerPadding)) {

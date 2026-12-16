@@ -44,9 +44,9 @@ import androidx.compose.ui.unit.dp
 import com.tailscale.ipn.App
 import com.tailscale.ipn.BuildConfig
 import com.tailscale.ipn.R
-import com.tailscale.ipn.ui.Links
-import com.tailscale.ipn.ui.theme.link
 import com.tailscale.ipn.ui.components.Header
+import com.tailscale.ipn.ui.navigation.Links
+import com.tailscale.ipn.ui.theme.link
 import com.tailscale.ipn.ui.theme.logoBackground
 import com.tailscale.ipn.ui.util.AndroidTVUtil
 import com.tailscale.ipn.ui.util.AppVersion

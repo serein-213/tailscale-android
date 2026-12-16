@@ -63,8 +63,10 @@ fun PeerDetailsView(
     pingViewModel: PingViewModel = viewModel(),
 ) {
   val factory =
-      remember(dataSource) { PeerDetailsViewModelFactory(nodeId, pingViewModel, dataSource) }
-  val peerDetailsViewModel: PeerDetailsViewModel = viewModel(factory = factory)
+      remember(dataSource, nodeId) {
+        PeerDetailsViewModelFactory(nodeId, pingViewModel, dataSource)
+      }
+  val peerDetailsViewModel: PeerDetailsViewModel = viewModel(key = nodeId, factory = factory)
 
   val isPinging by peerDetailsViewModel.isPinging.collectAsStateWithLifecycle()
   val favorites by peerDetailsViewModel.favorites.collectAsStateWithLifecycle()
@@ -174,7 +176,7 @@ private fun PeerDetailsScreen(
                               .background(
                                   color = state.node.connectedColor(state.netmap),
                                   shape = RoundedCornerShape(percent = 50),
-                              )
+                              ),
                   )
 
                   Text(
@@ -199,7 +201,7 @@ private fun PeerDetailsScreen(
                     painterResource(if (state.isPinned) R.drawable.unpin_24 else R.drawable.pin_24),
                     contentDescription =
                         stringResource(
-                            if (state.isPinned) R.string.unpin_device else R.string.pin_device
+                            if (state.isPinned) R.string.unpin_device else R.string.pin_device,
                         ),
                 )
               }

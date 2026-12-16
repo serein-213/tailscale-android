@@ -13,21 +13,21 @@ import androidx.lifecycle.viewModelScope
 import com.tailscale.ipn.R
 import com.tailscale.ipn.ui.dataSource.DNSSettingsDataSource
 import com.tailscale.ipn.ui.model.Ipn
+import com.tailscale.ipn.ui.model.StableNodeID
 import com.tailscale.ipn.ui.model.Tailcfg
 import com.tailscale.ipn.ui.theme.off
 import com.tailscale.ipn.ui.theme.success
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import com.tailscale.ipn.ui.localapi.Client
 import com.tailscale.ipn.ui.util.DNSConfigMonitor
 import com.tailscale.ipn.util.TSLog
 import kotlin.coroutines.resume
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 class DNSSettingsViewModelFactory(
     private val dataSource: DNSSettingsDataSource,
@@ -52,24 +52,36 @@ class DNSSettingsViewModel(
     private val dataSource: DNSSettingsDataSource,
 ) : ViewModel() {
   private val dnsConfig = MutableStateFlow<Tailcfg.DNSConfig?>(null)
+  private var lastIdentity: Pair<StableNodeID, String?>? = null
+
   private val configMonitor =
       DNSConfigMonitor(
           scope = viewModelScope,
-          identity = dataSource.netmap.map { netmap -> netmap?.let { it.SelfNode.StableID to it.Domain } },
+          identity =
+              combine(dataSource.state, dataSource.selfNodeUpdate) { state, update ->
+                if (state != Ipn.State.Running || update == null || update.stableID.isNullOrEmpty()) {
+                  lastIdentity = null
+                  dnsConfig.value = null
+                  return@combine null
+                }
+
+                // Every revision restarts polling, but only a profile change invalidates
+                // the last successful answer. DNS-only changes still need periodic refresh.
+                val identity = update.stableID to update.domain
+                if (identity != lastIdentity) {
+                  lastIdentity = identity
+                  dnsConfig.value = null
+                }
+                update.stableID to update.revision.toString()
+              },
           fetch = {
             suspendCancellableCoroutine { continuation ->
-              Client(CoroutineScope(continuation.context)).dnsConfig { result ->
-                if (continuation.isActive) continuation.resume(result)
-              }
+              dataSource.dnsConfig(viewModelScope) { continuation.resume(it) }
             }
           },
-          onConfig = { dnsConfig.value = it },
-          onFailure = { TSLog.d("DNSSettingsViewModel", "Failed to fetch DNS config: $it") },
+          onConfig = { config -> if (config != null) dnsConfig.value = config },
+          onFailure = { TSLog.w("DNSSettingsViewModel", "Failed to fetch DNS config: $it") },
       )
-
-  fun startRefreshing() = configMonitor.start()
-
-  fun stopRefreshing() = configMonitor.stop()
 
   val uiState: StateFlow<DNSSettingsUiState> =
       combine(
@@ -91,9 +103,14 @@ class DNSSettingsViewModel(
                 mdmHiddenFromUser = policy.value.hiddenFromUser,
             )
           }
+          .onStart { configMonitor.start() }
+          .onCompletion {
+            configMonitor.stop()
+            dnsConfig.value = null
+          }
           .stateIn(
               viewModelScope,
-              SharingStarted.WhileSubscribed(5_000),
+              SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
               DNSSettingsUiState(),
           )
 
