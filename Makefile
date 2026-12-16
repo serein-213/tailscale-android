@@ -196,10 +196,19 @@ tailscale-test.apk: version gradle-dependencies
 # go.mod state. VERSION_LONG's trailing -g<hash> is this repo's HEAD, so this
 # must be re-run after any commit that should be reflected in the version (see
 # tag_release / bumposs).
-MKVERSION := ./tool/go run tailscale.com/cmd/mkversion
+# mkversion can add a stable-branch change count. Android's Go runtime
+# accepts only x.y.z-t<core>-g<android> and aborts at startup otherwise.
+define MKVERSION
+	@./tool/go run tailscale.com/cmd/mkversion > tailscale.version.raw
+	@sed -E 's/^(VERSION_LONG="[0-9]+\.[0-9]+\.[0-9]+)-[0-9]+(-t[0-9a-f]+-g[0-9a-f]+")$$/\1\2/' tailscale.version.raw > tailscale.version.tmp
+	@rm -f tailscale.version.raw
+	@grep -Eq '^VERSION_LONG="[0-9]+\.[0-9]+\.[0-9]+-t[0-9a-f]{6,}-g[0-9a-f]{6,}"$$' tailscale.version.tmp || \
+		{ echo 'Invalid two-repository Android version in tailscale.version.tmp' >&2; exit 1; }
+	@mv tailscale.version.tmp tailscale.version
+endef
 
-tailscale.version: go.mod go.sum go.toolchain.rev $(wildcard .git/HEAD)
-	@bash -c "$(MKVERSION) > tailscale.version"
+tailscale.version: FORCE
+	$(MKVERSION)
 
 .PHONY: version
 version: tailscale.version
@@ -327,7 +336,7 @@ bumposs: update-oss tailscale.version
 	source tailscale.version && git commit -sm "android: bump OSS" -m "OSS and Version updated to $${VERSION_LONG}" -m "skip-issuebot" go.toolchain.rev go.mod go.sum
 	@# Regenerate tailscale.version so VERSION_LONG's -g<hash> points at the
 	@# bump commit we just created, not its parent.
-	$(MKVERSION) > tailscale.version
+	$(MKVERSION)
 	source tailscale.version && git tag -a "$${VERSION_LONG}" -m "OSS and Version updated to $${VERSION_LONG}"
 
 .PHONY: update-oss ## Update the tailscale.com go module
