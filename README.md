@@ -4,7 +4,7 @@
 
 **本项目不是 Tailscale 官方发行版。** 官方商店及 [Tailscale Packages](https://pkgs.tailscale.com/stable/#android) 提供的是官方客户端，不包含本 fork 的定制功能。
 
-当前发布 **1.106.5.mod.1**：同步官方 Android 1.106.5（`a2299de8`），升级 Tailscale 核心至 1.106.5（含 Tailnet Lock 路由节点签名校验修复、最近连接后量子协议状态报告及稳定性修复），保留本 fork 的 Headscale 管理与界面定制。
+当前发布 **[1.106.6.mod.1](https://github.com/serein-213/tailscale-android/releases/tag/1.106.6.mod.1)**：升级 Tailscale 核心至 1.106.6，修复 VPN 隧道切换时可能出现的崩溃，改进 DNS 设置刷新、节点 Ping 的 IPv6 回退和设置页面导航，保留本 fork 的 Headscale 管理与界面定制。
 
 ## 这个 fork 有什么不同
 
